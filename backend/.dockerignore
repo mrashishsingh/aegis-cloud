@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!server.js
+!config/
+!config/db.js
+!config/redis.js
+!config/walletCache.js
+!routes/
+!routes/authRoutes.js
+!scripts/
+!scripts/testAuth.js
+.env*
+**/.env*

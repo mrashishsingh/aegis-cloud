@@ -1,0 +1,62 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: aegis-redis
+    restart: unless-stopped
+    command: ["redis-server", "/run/secrets/redis_config", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["redis_data:/data"]
+    secrets: [redis_config]
+    networks: [aegis-network]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cut -d ' ' -f2 /run/secrets/redis_config) redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  backend:
+    build: ./backend
+    container_name: aegis-backend
+    restart: unless-stopped
+    init: true
+    environment:
+      AEGIS_DB_HOST: postgres
+      AEGIS_REDIS_HOST: redis
+      AEGIS_DB_FILE: /run/secrets/app_password
+      AEGIS_REDIS_FILE: /run/secrets/redis_config
+      AEGIS_JWT_FILE: /run/secrets/jwt_key
+      AEGIS_BIND: 0.0.0.0
+      AEGIS_PROXY: nginx
+    secrets: [app_password, redis_config, jwt_key]
+    networks: [aegis-network]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  frontend:
+    build: ./frontend
+    container_name: aegis-frontend
+    restart: unless-stopped
+    ports: ["127.0.0.1:5173:8080"]
+    networks: [aegis-network]
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -q connected"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+volumes:
+  redis_data:
+secrets:
+  redis_config:
+    file: ./backend/.env.redis.conf
+  app_password:
+    file: ./backend/.env.app
+  jwt_key:
+    file: ./backend/.env.jwt
