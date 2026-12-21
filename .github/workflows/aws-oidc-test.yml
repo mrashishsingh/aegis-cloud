@@ -1,0 +1,40 @@
+name: AWS OIDC Authentication Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+
+jobs:
+  authenticate:
+    name: Verify AWS OIDC Authentication
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: AegisGitHubActions
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+
+      - name: Verify AWS identity
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ARN=$(aws sts get-caller-identity --query Arn --output text)
+
+          if [[ "$ARN" != */aegis-github-actions-role/AegisGitHubActions ]]; then
+            echo "Unexpected AWS identity"
+            exit 1
+          fi
+
+          echo "AWS authentication successful"
+          echo "IAM role verified"
+          echo "Region: $AWS_REGION"
