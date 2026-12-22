@@ -1,4 +1,13 @@
 resource "aws_ecr_repository" "this" {
+  #checkov:skip=CKV_AWS_136:Existing staging repositories use AES256. KMS requires migration.
+
+  lifecycle {
+    precondition {
+      condition     = var.environment == "staging" && var.project_name == "aegis" && contains(["frontend", "backend"], each.key)
+      error_message = "Encryption exception restricted to Aegis staging repositories."
+    }
+  }
+
   for_each = var.repositories
 
   name = "${var.project_name}-${var.environment}-${each.value}"
