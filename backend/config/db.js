@@ -1,13 +1,13 @@
 const { Pool } = require("pg");
-const fs = require("node:fs");
-const path = require("node:path");
+const runtime = require("./runtime");
 
 const pool = new Pool({
-  host: process.env.AEGIS_DB_HOST || "127.0.0.1",
+  host: runtime.dbHost,
+  ssl: runtime.dbTLS ? { rejectUnauthorized: true } : false,
   port: 5432,
   database: "aegis_cloud",
   user: "aegis_app",
-  password: fs.readFileSync(process.env.AEGIS_DB_FILE || path.join(__dirname, "../.env.app"), "utf8").trim(),
+  password: runtime.dbPassword,
   connectionTimeoutMillis: 5000,
   max: 8,
 });

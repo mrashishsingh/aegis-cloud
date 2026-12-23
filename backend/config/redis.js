@@ -1,19 +1,15 @@
-const fs = require("node:fs");
-const path = require("node:path");
+const runtime = require("./runtime");
 const { createClient } = require("redis");
 const { RedisStore } = require("rate-limit-redis");
 const { rateLimit } = require("express-rate-limit");
-const config = fs.readFileSync(
-  process.env.AEGIS_REDIS_FILE || path.join(__dirname, "../.env.redis.conf"),
-  "utf8",
-);
-const password = config.match(/^requirepass\s+([a-f0-9]{64})\s*$/i)?.[1];
-if (!password) throw Error("Check backend/.env.redis.conf");
 const redis = createClient({
-  password,
+  password: runtime.redisPassword,
   disableOfflineQueue: true,
   socket: {
-    host: process.env.AEGIS_REDIS_HOST || "127.0.0.1",
+    host: runtime.redisHost,
+    ...(runtime.redisTLS ? {
+      tls: true, servername: runtime.redisHost, rejectUnauthorized: true,
+    } : {}),
     port: 6379,
     connectTimeout: 3000,
     reconnectStrategy: (retries) => Math.min(250 * (retries + 1), 5000),

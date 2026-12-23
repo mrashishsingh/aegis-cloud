@@ -13,7 +13,7 @@ WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY package.json ./
 COPY server.js ./
-COPY config/db.js config/redis.js config/walletCache.js ./config/
+COPY config/runtime.js config/db.js config/redis.js config/walletCache.js ./config/
 COPY routes/authRoutes.js ./routes/
 COPY scripts/testAuth.js ./scripts/
 ENV NODE_ENV=production

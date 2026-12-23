@@ -4,6 +4,7 @@
 !package-lock.json
 !server.js
 !config/
+!config/runtime.js
 !config/db.js
 !config/redis.js
 !config/walletCache.js

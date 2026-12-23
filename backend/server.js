@@ -2,7 +2,7 @@ const express = require("express");
 const { pool } = require("./config/db");
 const app = express();
 if (process.env.AEGIS_PROXY === "nginx") app.set("trust proxy", 1);
-const origin = "http://localhost:5173";
+const { origin } = require("./config/runtime");
 app.use(require("helmet")());
 app.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
@@ -16,6 +16,7 @@ app.use(require("cors")({ origin, credentials: true }));
 app.use(express.json({ limit: "8kb" }));
 app.use(require("cookie-parser")());
 const { redis } = require("./config/redis");
+app.get("/api/live", (_req, res) => res.json({ status: "alive" }));
 app.get("/api/health", async (req, res) => {
   const [db, cache] = await Promise.all([
     pool.query("SELECT 1").then(

@@ -4,12 +4,10 @@ const walletView = require("../config/walletCache");
 const jwt = require("jsonwebtoken");
 const { z } = require("zod");
 const { pool, profile } = require("../config/db");
-const key = require("node:fs")
-  .readFileSync(process.env.AEGIS_JWT_FILE || require("node:path").join(__dirname, "../.env.jwt"), "utf8")
-  .trim();
-if (!/^[0-9a-f]{64}$/.test(key)) throw Error("Check .env.jwt");
-const cookie = { httpOnly: true, sameSite: "strict", path: "/api/auth" };
-const issuer = "aegis-local";
+const { jwtKey: key, secureCookie, ecs } = require("../config/runtime");
+if (!/^[0-9a-f]{64}$/.test(key)) throw Error("Check JWT secret");
+const cookie = { secure: secureCookie, httpOnly: true, sameSite: "strict", path: "/api/auth" };
+const issuer = ecs ? "aegis-staging" : "aegis-local";
 const limiter = limit("auth", 15);
 const credentials = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
