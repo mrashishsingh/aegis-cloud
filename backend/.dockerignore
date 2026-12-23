@@ -14,3 +14,5 @@
 !scripts/testAuth.js
 .env*
 **/.env*
+
+!config/rds-ca.crt

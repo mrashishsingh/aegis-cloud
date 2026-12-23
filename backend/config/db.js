@@ -3,12 +3,24 @@ const runtime = require("./runtime");
 
 const pool = new Pool({
   host: runtime.dbHost,
-  ssl: runtime.dbTLS ? { rejectUnauthorized: true } : false,
+  ssl: runtime.dbTLS
+    ? {
+        rejectUnauthorized: true,
+        ...(runtime.ecs
+          ? {
+              ca: require("node:fs").readFileSync(
+                require("node:path").join(__dirname, "rds-ca.crt"),
+                "utf8"
+              ),
+            }
+          : {}),
+      }
+    : false,
   port: 5432,
   database: "aegis_cloud",
   user: "aegis_app",
   password: runtime.dbPassword,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: runtime.ecs ? 60000 : 5000,
   max: 8,
 });
 pool.on("error", (e) => console.error("Pool error", e.code));
