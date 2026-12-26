@@ -10,8 +10,8 @@ variable "aegis_runtime" {
 
 locals {
   aegis_digests = {
-    frontend = "sha256:74e959d8c1fde7a1ad5899253ad7ca643fb1f45ed6fbc5e69490136fb64cf2dd"
-    backend  = "sha256:bad75e53cf2d66a237311347bd3b2b3a513b77c809deb06f52fec05a811e6714"
+    frontend = "sha256:9d9f54cefda1ed74664ff25f06cc548a09a8518444d4cc17834272d9b3b90a61"
+    backend  = "sha256:3ae56c6850b6ab7b0370f7028c1505ace8273484b7f5c8ab85654ad54f4ae453"
   }
 
   aegis_account = split(":", module.ecs.execution_role_arn)[4]
@@ -38,6 +38,10 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "wallet" {
+  lifecycle {
+    create_before_destroy = true
+  }
+
   count = var.aegis_runtime == null ? 0 : 1
 
   family                   = "aegis-staging-wallet"
@@ -147,7 +151,7 @@ resource "aws_ecs_task_definition" "wallet" {
         },
         {
           name  = "AEGIS_ORIGIN"
-          value = var.alb_enabled ? "https://${aws_cloudfront_distribution.wallet[0].domain_name}" : var.aegis_runtime.origin
+          value = var.alb_enabled && var.app_enabled ? "https://${aws_cloudfront_distribution.wallet[0].domain_name}" : var.aegis_runtime.origin
         },
         {
           name  = "AEGIS_DB_HOST"
