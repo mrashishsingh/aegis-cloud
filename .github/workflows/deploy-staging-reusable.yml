@@ -2,14 +2,20 @@ name: Aegis reusable staging deployment
 
 on:
   workflow_call:
+    inputs:
+      release:
+        description: Verified staging release
+        required: true
+        type: string
 
 permissions:
   id-token: write
   contents: read
+  actions: read
 
 jobs:
   preflight:
-    name: AWS deployment preflight
+    name: AWS release verification
 
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'mrashishsingh/aegis-cloud'
 
@@ -19,6 +25,7 @@ jobs:
     env:
       REGION: ${{ vars.AWS_REGION }}
       ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      SELECTED_RELEASE: ${{ inputs.release }}
 
     steps:
       - name: Validate deployment settings
@@ -30,7 +37,30 @@ jobs:
 
           [[ "$ROLE_ARN" == "arn:aws:iam::532132110410:role/aegis-staging-deploy-role" ]]
 
-          echo "Deployment settings verified"
+          case "$SELECTED_RELEASE" in
+            baseline|candidate)
+              echo "Release selection accepted"
+              ;;
+            *)
+              echo "Invalid release selection"
+              exit 1
+              ;;
+          esac
+
+      - name: Checkout trusted repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Validate release verification script
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -s releases/staging.json
+          test -s scripts/verify-release.cjs
+
+          node --check scripts/verify-release.cjs
 
       - name: Authenticate with AWS using OIDC
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
@@ -53,41 +83,19 @@ jobs:
 
           [[ "$identity" == arn:aws:sts::532132110410:assumed-role/aegis-staging-deploy-role/* ]]
 
-          echo "Deployment role authenticated successfully"
+          echo "Deployment identity verified"
 
-      - name: Verify protected ECR images
+      - name: Verify release provenance and image digests
+        id: release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
-          tag="ci-076bada1157e8601d10ad82efd715819e839a314-51539320506-1"
+          node scripts/verify-release.cjs "$SELECTED_RELEASE"
 
-          for service in frontend backend; do
-
-            repo="aegis-staging-$service"
-
-            digest=$(aws ecr describe-images \
-              --repository-name "$repo" \
-              --image-ids "imageTag=$tag" \
-              --region "$REGION" \
-              --query 'imageDetails[0].imageDigest' \
-              --output text)
-
-            case "$service" in
-              frontend)
-                expected="sha256:9d9f54cefda1ed74664ff25f06cc548a09a8518444d4cc17834272d9b3b90a61"
-                ;;
-              backend)
-                expected="sha256:3ae56c6850b6ab7b0370f7028c1505ace8273484b7f5c8ab85654ad54f4ae453"
-                ;;
-            esac
-
-            [[ "$digest" == "$expected" ]]
-
-            echo "$service image verified"
-          done
-
-      - name: Verify ECS service access
+      - name: Verify ECS service remains offline
         shell: bash
         run: |
           set -euo pipefail
@@ -109,18 +117,33 @@ jobs:
 
           echo "ECS service verified and offline"
 
-      - name: Generate verification summary
+      - name: Generate release verification report
         shell: bash
+        env:
+          VERIFIED_RELEASE: ${{ steps.release.outputs.release }}
+          VERIFIED_COMMIT: ${{ steps.release.outputs.commit }}
         run: |
+          set -euo pipefail
+
+          [[ "$VERIFIED_RELEASE" == "$SELECTED_RELEASE" ]]
+          [[ "$VERIFIED_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+
           {
-            echo "## Aegis Cloud deployment preflight"
+            echo "## Aegis Cloud release verification"
+            echo ""
+            echo "Selected release: $VERIFIED_RELEASE"
+            echo ""
+            echo "Commit: $VERIFIED_COMMIT"
             echo ""
             echo "| Verification | Result |"
             echo "|---|---|"
             echo "| AWS OIDC authentication | PASS |"
             echo "| Deployment role identity | PASS |"
+            echo "| GitHub security workflow | PASS |"
+            echo "| Release manifest | PASS |"
             echo "| Frontend image digest | PASS |"
             echo "| Backend image digest | PASS |"
             echo "| ECS service access | PASS |"
             echo "| Staging offline | PASS |"
+            echo "| Deployment performed | NO |"
           } >> "$GITHUB_STEP_SUMMARY"

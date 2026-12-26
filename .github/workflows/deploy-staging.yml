@@ -1,7 +1,18 @@
 name: Aegis staging deployment
 
+run-name: Verify staging release - ${{ inputs.release }}
+
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Select verified application release
+        required: true
+        default: baseline
+        type: choice
+        options:
+          - baseline
+          - candidate
 
 permissions: {}
 
@@ -11,12 +22,16 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify staging deployment access
+    name: Verify selected release
 
     if: github.ref == 'refs/heads/main' && github.repository == 'mrashishsingh/aegis-cloud'
 
     permissions:
       id-token: write
       contents: read
+      actions: read
 
     uses: ./.github/workflows/deploy-staging-reusable.yml
+
+    with:
+      release: ${{ inputs.release }}

@@ -1,0 +1,26 @@
+{
+    "environment":  "staging",
+    "region":  "ap-south-1",
+    "releases":  {
+                     "baseline":  {
+                                      "commit":  "076bada1157e8601d10ad82efd715819e839a314",
+                                      "securityRun":  "51539320506",
+                                      "attempt":  1,
+                                      "tag":  "ci-076bada1157e8601d10ad82efd715819e839a314-51539320506-1",
+                                      "images":  {
+                                                     "frontend":  "sha256:9d9f54cefda1ed74664ff25f06cc548a09a8518444d4cc17834272d9b3b90a61",
+                                                     "backend":  "sha256:3ae56c6850b6ab7b0370f7028c1505ace8273484b7f5c8ab85654ad54f4ae453"
+                                                 }
+                                  },
+                     "candidate":  {
+                                       "commit":  "476031a0c1d6fb1ac4324d0d6a7e9b4fa0cb4961",
+                                       "securityRun":  "51982249043",
+                                       "attempt":  1,
+                                       "tag":  "ci-476031a0c1d6fb1ac4324d0d6a7e9b4fa0cb4961-51982249043-1",
+                                       "images":  {
+                                                      "frontend":  "sha256:b3ed7e6a4d7a5b3f4f48c17765fe7436ba66c5f3200ca60ecdd775d230f36047",
+                                                      "backend":  "sha256:018fefd29e8be2e143839ac89aae0f9ada714b57c4062b7d0882091c13cf781b"
+                                                  }
+                                   }
+                 }
+}
