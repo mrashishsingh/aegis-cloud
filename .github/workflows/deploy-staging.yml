@@ -1,0 +1,22 @@
+name: Aegis staging deployment
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: aegis-staging-deployment
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify staging deployment access
+
+    if: github.ref == 'refs/heads/main' && github.repository == 'mrashishsingh/aegis-cloud'
+
+    permissions:
+      id-token: write
+      contents: read
+
+    uses: ./.github/workflows/deploy-staging-reusable.yml

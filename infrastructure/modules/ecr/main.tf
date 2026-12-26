@@ -39,6 +39,23 @@ resource "aws_ecr_lifecycle_policy" "this" {
     rules = [
       {
         rulePriority = 1
+        description  = "Protect verified staging release 076bada"
+
+        selection = {
+          tagStatus = "tagged"
+          tagPatternList = [
+            "ci-076bada1157e8601d10ad82efd715819e839a314-51539320506-1"
+          ]
+          countType   = "imageCountMoreThan"
+          countNumber = 1
+        }
+
+        action = {
+          type = "expire"
+        }
+      },
+      {
+        rulePriority = 2
         description  = "Keep the latest three CI images"
 
         selection = {
@@ -53,7 +70,7 @@ resource "aws_ecr_lifecycle_policy" "this" {
         }
       },
       {
-        rulePriority = 2
+        rulePriority = 3
         description  = "Remove untagged images after one day"
 
         selection = {
