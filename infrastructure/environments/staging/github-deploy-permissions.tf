@@ -51,6 +51,45 @@ resource "aws_iam_role_policy" "github_deploy_write" {
         }
       },
       {
+        Sid    = "ReadWalletTaskTags"
+        Effect = "Allow"
+
+        Action = [
+          "ecs:ListTagsForResource"
+        ]
+
+        Resource = local.wallet_definition_pattern
+      },
+      {
+        Sid    = "TagWalletDuringRegistration"
+        Effect = "Allow"
+
+        Action = [
+          "ecs:TagResource"
+        ]
+
+        Resource = local.wallet_definition_pattern
+
+        Condition = {
+          StringEquals = {
+            "ecs:CreateAction"    = "RegisterTaskDefinition"
+            "aws:RequestedRegion" = "ap-south-1"
+          }
+
+          "ForAllValues:StringEquals" = {
+            "aws:TagKeys" = [
+              "Project",
+              "Environment",
+              "ManagedBy"
+            ]
+          }
+
+          Null = {
+            "aws:TagKeys" = "false"
+          }
+        }
+      },
+      {
         Sid    = "DeployWalletService"
         Effect = "Allow"
 

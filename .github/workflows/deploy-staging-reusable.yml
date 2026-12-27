@@ -3,6 +3,12 @@ name: Aegis reusable staging deployment
 on:
   workflow_call:
     inputs:
+      deploy:
+        description: Explicit staging deployment authorization
+        required: false
+        type: boolean
+        default: false
+
       release:
         description: Verified staging release
         required: true
@@ -14,13 +20,109 @@ permissions:
   actions: read
 
 jobs:
-  preflight:
-    name: AWS release verification
+  deployment_tests:
+    name: Deployment safety and rollback tests
 
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'mrashishsingh/aegis-cloud'
 
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout trusted repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Verify execution environment
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          node --version
+
+          node -e "if (Number(process.versions.node.split('.')[0]) < 22) process.exit(1)"
+
+          test -s releases/staging.json
+          test -d scripts/tests
+
+      - name: Validate deployment script syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          files=(
+            scripts/application-health.cjs
+            scripts/aws-ecs-reader.cjs
+            scripts/aws-revision-verifier.cjs
+            scripts/aws-service-update.cjs
+            scripts/aws-task-register.cjs
+            scripts/deploy-ecs.cjs
+            scripts/deployment-controller.cjs
+            scripts/deployment-guard.cjs
+            scripts/deployment-monitor.cjs
+            scripts/deployment-poller.cjs
+            scripts/deployment-rollback.cjs
+            scripts/run-staging-deployment.cjs
+            scripts/service-update.cjs
+            scripts/task-registration.cjs
+            scripts/verify-release.cjs
+          )
+
+          for file in "${files[@]}"; do
+            test -s "$file"
+            node --check "$file"
+          done
+
+          echo "Deployment script syntax verified"
+
+      - name: Run deployment regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          required=(
+            application-health
+            deployment-controller
+            deployment-guard
+            deployment-monitor
+            deployment-poller
+            deployment-rollback
+            service-update
+            task-registration
+          )
+
+          for suite in "${required[@]}"; do
+            test -s "scripts/tests/$suite.test.cjs"
+          done
+
+          node --test scripts/tests/*.test.cjs
+
+      - name: Generate testing summary
+        shell: bash
+        run: |
+          {
+            echo "## Aegis Cloud deployment testing"
+            echo ""
+            echo "| Verification | Result |"
+            echo "|---|---|"
+            echo "| Deployment script syntax | PASS |"
+            echo "| Deployment regression tests | PASS |"
+            echo "| Rollback simulations | PASS |"
+            echo "| Application health simulations | PASS |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  preflight:
+    needs: deployment_tests
+    name: AWS staging release processing
+
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'mrashishsingh/aegis-cloud'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
 
     env:
       REGION: ${{ vars.AWS_REGION }}
@@ -62,13 +164,53 @@ jobs:
 
           node --check scripts/verify-release.cjs
 
+      - name: Validate deployment authorization
+        if: inputs.deploy
+        shell: bash
+        env:
+          STAGING_DOMAIN: ${{ vars.AEGIS_STAGING_DOMAIN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          [[ "$GITHUB_REPOSITORY" == "mrashishsingh/aegis-cloud" ]]
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]
+
+          [[ "$GITHUB_WORKFLOW_REF" == "mrashishsingh/aegis-cloud/.github/workflows/deploy-staging.yml@refs/heads/main" ]]
+
+          [[ "$STAGING_DOMAIN" =~ ^[a-z0-9]+\.cloudfront\.net$ ]]
+
+          latest=$(gh api repos/mrashishsingh/aegis-cloud/commits/main --jq '.sha')
+
+          [[ "$latest" == "$GITHUB_SHA" ]]
+
+          echo "Deployment authorization settings verified"
+
+      - name: Prepare pinned ECS payload validator
+        if: inputs.deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          image="bridgecrew/checkov@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc"
+
+          docker pull "$image"
+
+          docker run --rm \
+            --network none \
+            --pull=never \
+            --entrypoint python \
+            "$image" \
+            -c "from botocore.validate import validate_parameters; print('Validator available')"
+
       - name: Authenticate with AWS using OIDC
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: AegisDeploy-${{ github.run_id }}
-          role-duration-seconds: 900
+          role-duration-seconds: ${{ inputs.deploy && 2700 || 900 }}
           allowed-account-ids: "532132110410"
           mask-aws-account-id: true
 
@@ -96,6 +238,7 @@ jobs:
           node scripts/verify-release.cjs "$SELECTED_RELEASE"
 
       - name: Verify ECS service remains offline
+        if: inputs.deploy == false
         shell: bash
         run: |
           set -euo pipefail
@@ -118,6 +261,7 @@ jobs:
           echo "ECS service verified and offline"
 
       - name: Generate release verification report
+        if: inputs.deploy == false
         shell: bash
         env:
           VERIFIED_RELEASE: ${{ steps.release.outputs.release }}
@@ -146,4 +290,53 @@ jobs:
             echo "| ECS service access | PASS |"
             echo "| Staging offline | PASS |"
             echo "| Deployment performed | NO |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Execute controlled staging deployment
+        if: inputs.deploy
+        id: deployment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AEGIS_DEPLOY_WRITE: "true"
+          AEGIS_STAGING_DOMAIN: ${{ vars.AEGIS_STAGING_DOMAIN }}
+        run: |
+          set -euo pipefail
+
+          node scripts/run-staging-deployment.cjs "$SELECTED_RELEASE"
+
+      - name: Generate deployment report
+        if: inputs.deploy && success()
+        shell: bash
+        env:
+          DEPLOYMENT_STATE: ${{ steps.deployment.outputs.deployment_state }}
+          DEPLOYED_RELEASE: ${{ steps.deployment.outputs.release }}
+          REVISION: ${{ steps.deployment.outputs.revision }}
+        run: |
+          set -euo pipefail
+
+          [[ "$DEPLOYMENT_STATE" == "SUCCESS" || "$DEPLOYMENT_STATE" == "NO_CHANGE" ]]
+          [[ "$DEPLOYED_RELEASE" == "$SELECTED_RELEASE" ]]
+          [[ "$REVISION" =~ ^[1-9][0-9]*$ ]]
+
+          {
+            echo "## Aegis Cloud staging deployment"
+            echo ""
+            echo "| Property | Result |"
+            echo "|---|---|"
+            echo "| Environment | Staging |"
+            echo "| Release | $DEPLOYED_RELEASE |"
+            echo "| Revision | $REVISION |"
+            echo "| Deployment state | $DEPLOYMENT_STATE |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report unsuccessful deployment
+        if: failure() && inputs.deploy
+        shell: bash
+        run: |
+          {
+            echo "## Aegis Cloud deployment failed"
+            echo ""
+            echo "Inspect ECS deployment history and application health."
+            echo "Confirm the active revision before retrying."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,10 +1,16 @@
 name: Aegis staging deployment
 
-run-name: Verify staging release - ${{ inputs.release }}
+run-name: Aegis staging - ${{ inputs.release }} - deploy=${{ inputs.deploy }}
 
 on:
   workflow_dispatch:
     inputs:
+      deploy:
+        description: Deploy to active AWS staging
+        required: true
+        type: boolean
+        default: false
+
       release:
         description: Select verified application release
         required: true
@@ -22,7 +28,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify selected release
+    name: Process selected staging release
 
     if: github.ref == 'refs/heads/main' && github.repository == 'mrashishsingh/aegis-cloud'
 
@@ -35,3 +41,4 @@ jobs:
 
     with:
       release: ${{ inputs.release }}
+      deploy: ${{ inputs.deploy }}
