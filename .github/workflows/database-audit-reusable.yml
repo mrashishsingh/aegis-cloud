@@ -1,0 +1,63 @@
+name: Verify staging Aurora security
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Aurora database security verification
+
+    if: >-
+      github.repository == 'mrashishsingh/aegis-cloud' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_PAGER: ''
+
+    steps:
+      - name: Checkout trusted commit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Check verifier syntax
+        run: node --check scripts/verify-database-security.cjs
+
+      - name: Assume database audit role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::532132110410:role/aegis-staging-db-audit-role
+          aws-region: ap-south-1
+          role-session-name: AegisAudit-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+
+      - name: Verify role and database controls
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          arn=$(aws sts get-caller-identity --query Arn --output text)
+
+          expected="arn:aws:sts::532132110410:assumed-role/aegis-staging-db-audit-role/AegisAudit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          if [[ "$arn" != "$expected" ]]; then
+            echo "Unexpected AWS identity"
+            exit 1
+          fi
+
+          echo "PASS: Database audit identity verified"
+
+          node scripts/verify-database-security.cjs
+
+          echo "Staging Aurora security checks passed." >> "$GITHUB_STEP_SUMMARY"

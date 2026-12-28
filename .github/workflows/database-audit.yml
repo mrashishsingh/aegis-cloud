@@ -1,0 +1,26 @@
+name: Aegis staging database audit
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/verify-database-security.cjs'
+      - 'infrastructure/modules/database/**'
+      - 'infrastructure/environments/staging/**'
+      - '.github/workflows/database-audit*.yml'
+
+permissions: {}
+
+jobs:
+  audit:
+    name: Run staging database security audit
+
+    if: github.ref == 'refs/heads/main' && github.repository == 'mrashishsingh/aegis-cloud'
+
+    permissions:
+      contents: read
+      id-token: write
+
+    uses: ./.github/workflows/database-audit-reusable.yml
