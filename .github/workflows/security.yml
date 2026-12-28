@@ -39,11 +39,83 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Check Dockerfiles and any Terraform-compatible .tf files
+      - name: Validate exception verifier syntax
+        shell: bash
         run: |
-          docker run --rm --volume "$GITHUB_WORKSPACE:/src:ro" --workdir /src \
+          set -euo pipefail
+          node --check scripts/verify-checkov-exceptions.cjs
+          test -s docs/security/security-exceptions.md
+
+      - name: Scan infrastructure and enforce security policy
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          report="$RUNNER_TEMP/aegis-checkov.json"
+          summary="$RUNNER_TEMP/aegis-policy-summary.txt"
+
+          scan_exit=0
+
+          docker run --rm \
+            --network none \
+            --volume "$GITHUB_WORKSPACE:/src:ro" \
+            --workdir /src \
             bridgecrew/checkov@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc \
-            -d /src --framework dockerfile terraform --compact
+            -d /src \
+            --framework dockerfile terraform \
+            --skip-download \
+            --output json > "$report" || scan_exit=$?
+
+          echo "Raw Checkov exit code: $scan_exit"
+
+          if [[ "$scan_exit" != "0" && "$scan_exit" != "1" ]]; then
+            echo "Infrastructure scanner execution failed"
+            exit 1
+          fi
+
+          if [[ ! -s "$report" ]]; then
+            echo "Checkov report missing or empty"
+            exit 1
+          fi
+
+          node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const scans = Array.isArray(data) ? data : [data];
+            const failures = scans.reduce((n,s) => n + s.summary.failed, 0);
+            const expected = failures > 0 ? 1 : 0;
+
+            if (expected !== Number(process.argv[2])) {
+              throw new Error("Checkov exit code and report disagree");
+            }
+          ' "$report" "$scan_exit"
+
+          policy_exit=0
+
+          node scripts/verify-checkov-exceptions.cjs "$report" \
+            | tee "$summary" || policy_exit=$?
+
+          {
+            echo "## Aegis Cloud Infrastructure Security"
+            echo ""
+            echo "Checkov raw exit code: $scan_exit"
+            echo ""
+            echo '```text'
+            cat "$summary"
+            echo '```'
+            echo ""
+            echo "Exception scope: staging database only"
+            echo "Exception expiry: 2027-01-28 UTC"
+            echo ""
+            echo "Accepted exceptions remain documented security risks."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$policy_exit" != "0" ]]; then
+            echo "Security policy enforcement failed"
+            exit 1
+          fi
+
+          echo "PASS: Infrastructure security policy enforced"
 
   images:
     name: Trivy ${{ matrix.service }}

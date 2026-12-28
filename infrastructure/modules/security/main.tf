@@ -18,7 +18,12 @@ locals {
 
 # Database and administrative access security groups
 resource "aws_security_group" "this" {
-  # checkov:skip=CKV2_AWS_5:Staging backend SG is assigned to the CloudShell VPC environment and database SG is attached to Aurora provisioned outside OpenTofu. Both assignments verified against AWS on 2026-12-24. Revalidate before production reuse.
+  # Staging database SG attachment verified through AWS RDS and EC2.
+  # Aurora is now managed through OpenTofu.
+  # Backend SG was referenced by CloudShell VPC creation on 2026-12-23.
+  # No active backend ENI was observed on 2026-12-28.
+  # Administrative access dependency remains under review.
+  # checkov:skip=CKV2_AWS_5:Existing staging exception. Aurora attachment verified independently. CloudShell administrative SG retained pending dependency review. Reassess before production.
   for_each = local.security_groups
 
   name        = "${local.name}-${each.key}-sg"
