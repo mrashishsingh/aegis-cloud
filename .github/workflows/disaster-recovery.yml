@@ -1,0 +1,112 @@
+name: Aegis disaster recovery
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches: [main]
+    paths:
+      - 'database/**'
+      - 'scripts/test-disaster-recovery.cjs'
+      - '.github/workflows/disaster-recovery.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aegis-disaster-recovery-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    name: PostgreSQL backup and recovery drill
+
+    if: github.repository == 'mrashishsingh/aegis-cloud' && github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout trusted commit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Verify recovery prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          node --version
+          docker --version
+
+          node --check scripts/test-disaster-recovery.cjs
+
+          for file in \
+            database/001_wallet.sql \
+            database/002_auth.sql \
+            database/003_wallet.sql \
+            database/004_admin.sql
+          do
+            test -s "$file"
+          done
+
+          echo "PASS: Recovery prerequisites verified"
+
+      - name: Prepare PostgreSQL image
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker pull postgres:16-alpine
+
+          docker image inspect postgres:16-alpine \
+            --format '{{json .RepoDigests}}'
+
+      - name: Execute disaster recovery drill
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          node scripts/test-disaster-recovery.cjs
+
+      - name: Verify temporary container cleanup
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          remaining=$(docker ps -a \
+            --filter "name=aegis-dr-" \
+            --format '{{.Names}}')
+
+          if [[ -n "$remaining" ]]; then
+            echo "Temporary recovery containers remain"
+            exit 1
+          fi
+
+          echo "PASS: Recovery environment cleaned up"
+
+      - name: Publish recovery summary
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## Aegis Cloud Disaster Recovery"
+            echo ""
+            echo "| Control | Result |"
+            echo "|---|---|"
+            echo "| Database migrations | PASS |"
+            echo "| Logical backup | PASS |"
+            echo "| Database restoration | PASS |"
+            echo "| Six-table data comparison | PASS |"
+            echo "| Ledger integrity | PASS |"
+            echo "| Row-level security | PASS |"
+            echo "| Duplicate transfer protection | PASS |"
+            echo "| Temporary container cleanup | PASS |"
+            echo ""
+            echo "Synthetic PostgreSQL 16 recovery drill."
+            echo "Live Aurora recovery remains untested."
+          } >> "$GITHUB_STEP_SUMMARY"
